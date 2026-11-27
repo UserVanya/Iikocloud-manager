@@ -10,15 +10,17 @@ from __future__ import annotations
 
 import logging
 import os
+import sys
 from collections.abc import AsyncGenerator
 from functools import lru_cache
+from pathlib import Path
 from uuid import UUID
 
 import pytest
 import pytest_asyncio
-from dotenv import load_dotenv
+from dotenv import dotenv_values, load_dotenv
 from iikocloud_client import (
-    NomenclatureRequest,
+    MenuRequest,
     TerminalGroupsIsAliveRequest,
     TerminalGroupsRequest,
 )
@@ -26,6 +28,8 @@ from yaml import CSafeLoader as SafeLoader
 from yaml import load as yaml_load
 
 from iikocloud import IikoCloudApiClientManager, IikoCloudConfig
+from tests.integration.stop_list_workflow import run_guarded_demo
+from tests.integration.write_menu import select_write_product
 
 logger = logging.getLogger(__name__)
 
@@ -33,6 +37,7 @@ logger = logging.getLogger(__name__)
 READ = "read"  # стабильный ключ: только read-тесты
 WRITE = "write"  # тестовый ключ/стенд: write- и session-тесты
 
+_REFERENCE_CONFIG = Path(__file__).resolve().parents[2] / "config.test.yml"
 _integration_used = False
 
 
@@ -59,14 +64,37 @@ def _read_test_config(role: str) -> IikoCloudConfig | None:
     path = os.getenv("IIKOCLOUD_TEST_CONFIG")
     if not path:
         return None
+    section = _test_section(path, role)
+    if section is None:
+        return None
+    expected = _test_section(str(_REFERENCE_CONFIG), role)
+    other_role = WRITE if role == READ else READ
+    other = _test_section(str(_REFERENCE_CONFIG), other_role)
+    identity: tuple[str, ...] = ("api_key", "app_id", "client_secret")
+    if role == WRITE:
+        identity += ("organization_id", "terminal_group_id", "product_id", "menu_id")
+    if (
+        expected is None
+        or other is None
+        or not other.get("api_key")
+        or section.get("api_key") == other["api_key"]
+        or any(
+            not expected.get(key) or section.get(key) != expected[key] for key in identity
+        )
+    ):
+        pytest.fail("Настройки отличаются от назначенного тестового профиля", pytrace=False)
+    return IikoCloudConfig.model_validate(section)
+
+
+@lru_cache
+def _test_section(path: str, role: str) -> dict[str, object] | None:
     try:
         with open(path, "rb") as file:
             data = yaml_load(file, Loader=SafeLoader)
     except FileNotFoundError:
         return None
-    if not isinstance(data, dict) or role not in data:
-        return None
-    return IikoCloudConfig.model_validate(data[role])
+    section = data.get(role) if isinstance(data, dict) else None
+    return section if isinstance(section, dict) else None
 
 
 def load_test_config(role: str) -> IikoCloudConfig:
@@ -99,6 +127,29 @@ def _section_for(request: pytest.FixtureRequest) -> str:
 def write_config() -> IikoCloudConfig:
     """Конфиг тестового (write) сервера для тестов, создающих менеджер вручную."""
     return load_test_config(WRITE)
+
+
+def _run_verified_demo(pytestconfig: pytest.Config, workflow: str) -> None:
+    if not (
+        pytestconfig.getoption("--allow-live-write")
+        and pytestconfig.getoption("--allow-audit-residue")
+    ):
+        pytest.skip("Для записи на демо нужны --allow-live-write и --allow-audit-residue")
+    load_test_config(WRITE)
+    sdk = Path(__file__).resolve().parents[3] / "Iikocloud-py-sdk"
+    run_guarded_demo(sdk, sys.executable, workflow)
+
+
+@pytest.fixture(scope="session")
+def verified_demo_stop_list(pytestconfig: pytest.Config) -> None:
+    """Оба теста стоп-листа проверяют одно добавление и одну уборку."""
+    _run_verified_demo(pytestconfig, "stop-list")
+
+
+@pytest.fixture(scope="session")
+def verified_demo_pickup(pytestconfig: pytest.Config) -> None:
+    """Сверить создание, суммы и отмену одного заказа вызовами SDK и менеджера."""
+    _run_verified_demo(pytestconfig, "pickup")
 
 
 @pytest_asyncio.fixture(loop_scope="session")
@@ -136,8 +187,12 @@ async def fresh_manager(
 
 
 @pytest_asyncio.fixture(loop_scope="session")
-async def organization_id(manager: IikoCloudApiClientManager) -> UUID:
-    """Динамический ID первой организации с текущего сервера."""
+async def organization_id(
+    manager: IikoCloudApiClientManager, request: pytest.FixtureRequest
+) -> UUID:
+    """Выделенная организация для write-сценария, первая доступная для чтения."""
+    if _section_for(request) == WRITE:
+        return UUID(_write_setting("IIKO_WRITE_ORGANIZATION_ID"))
     resp = await manager.get_organizations()
     if not resp.organizations:
         pytest.skip("Нет доступных организаций")
@@ -160,16 +215,29 @@ async def _session_teardown() -> AsyncGenerator[None, None]:
 
 @pytest_asyncio.fixture(loop_scope="session")
 async def live_terminal_group_id(
-    manager: IikoCloudApiClientManager, organization_id: UUID
+    manager: IikoCloudApiClientManager,
+    organization_id: UUID,
+    request: pytest.FixtureRequest,
 ) -> UUID:
-    """Первая терминальная группа; skip, если фронт офлайн."""
+    """Доступная касса выбранной организации, для демо — закреплённая в конфиге."""
     response = await manager.get_terminal_groups(
         TerminalGroupsRequest(organization_ids=[organization_id])
     )
-    groups = [g for org in response.terminal_groups for g in org.items]
+    groups = [
+        g
+        for org in response.terminal_groups
+        if org.organization_id == organization_id
+        for g in org.items
+    ]
     if not groups:
-        pytest.skip("Нет терминальных групп на write-стенде")
-    group_id = groups[0].id
+        pytest.skip("Нет терминальных групп у выбранной организации")
+    group_id = (
+        UUID(_write_setting("IIKO_WRITE_TERMINAL_GROUP_ID"))
+        if _section_for(request) == WRITE
+        else groups[0].id
+    )
+    if not any(group.id == group_id for group in groups):
+        pytest.skip("Выбранная кассовая группа недоступна write-организации")
 
     alive = await manager.check_terminal_groups_availability(
         TerminalGroupsIsAliveRequest(
@@ -177,30 +245,52 @@ async def live_terminal_group_id(
             terminal_group_ids=[group_id],
         )
     )
-    if not any(s.is_alive for s in alive.is_alive_status):
-        pytest.skip(
-            "Терминальная группа write-стенда офлайн (is_alive=False) — "
-            "заказ некому исполнять"
-        )
+    if not any(
+        s.organization_id == organization_id
+        and s.terminal_group_id == group_id
+        and s.is_alive
+        for s in alive.is_alive_status
+    ):
+        pytest.skip("Выбранная кассовая группа не подтвердила доступность")
     return group_id
 
 
-@pytest_asyncio.fixture(loop_scope="session")
-async def product(
-    manager: IikoCloudApiClientManager, organization_id: UUID
-) -> tuple[UUID, float]:
-    """Первый неудалённый продукт номенклатуры с ценой из sizePrices."""
-    response = await manager.get_nomenclature(
-        NomenclatureRequest(organization_id=organization_id, start_revision=0)
+def _write_setting(name: str) -> str:
+    """Профиль write из окружения или явно выбранного файла SDK."""
+    load_dotenv()
+    value = os.getenv(name)
+    env_file = os.getenv("IIKOCLOUD_WRITE_ENV_FILE")
+    if not value and env_file:
+        value = dotenv_values(env_file, interpolate=False).get(name)
+    key = {
+        "IIKO_WRITE_PRODUCT_ID": "product_id",
+        "IIKO_WRITE_ORGANIZATION_ID": "organization_id",
+        "IIKO_WRITE_TERMINAL_GROUP_ID": "terminal_group_id",
+        "IIKO_WRITE_EXTERNAL_MENU_ID": "menu_id",
+    }[name]
+    configured = (_test_section(str(_REFERENCE_CONFIG), WRITE) or {}).get(key)
+    if not isinstance(configured, str) or not configured:
+        pytest.skip(f"Для write-сценария требуется {name}")
+    if value and value != configured:
+        pytest.fail("Идентификатор отличается от назначенного демопрофиля", pytrace=False)
+    return configured
+
+
+@pytest_asyncio.fixture(scope="session", loop_scope="session")
+async def product() -> tuple[UUID, float]:
+    """Выделенный товар write-стенда и его цена по меню организации."""
+    product_id = UUID(_write_setting("IIKO_WRITE_PRODUCT_ID"))
+    organization = UUID(_write_setting("IIKO_WRITE_ORGANIZATION_ID"))
+    menu_id = _write_setting("IIKO_WRITE_EXTERNAL_MENU_ID")
+    _mark_integration_used()
+    manager = await IikoCloudApiClientManager.from_config(load_test_config(WRITE))
+    menus = (await manager.get_external_menus()).external_menus or []
+    if not any(str(menu.id) == menu_id for menu in menus):
+        pytest.skip("Выбранное опубликованное меню недоступно write-ключу")
+    menu = await manager.get_external_menu_by_id(
+        MenuRequest(external_menu_id=menu_id, organization_ids=[organization])
     )
-    for p in response.products:
-        if getattr(p, "is_deleted", False):
-            continue
-        prices = [
-            sp.price.current_price
-            for sp in (p.size_prices or [])
-            if sp.price and sp.price.current_price
-        ]
-        if prices:
-            return p.id, prices[0]
-    pytest.skip("Нет продуктов с ценой в номенклатуре write-стенда")
+    try:
+        return select_write_product(menu, product_id, organization)
+    except ValueError as exc:
+        pytest.skip(str(exc))

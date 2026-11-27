@@ -302,3 +302,23 @@ async def test_calculate_combo_price_returns_response() -> None:
     mock_api.calculate_combo_price.assert_awaited_once_with(
         calculate_combo_price_request=request
     )
+
+
+async def test_removed_nomenclature_warns_once_and_preserves_http_410() -> None:
+    from iikocloud_client.exceptions import ApiException
+
+    from tests.unit.conftest import manager_with_stub_token
+
+    manager, _ = await manager_with_stub_token()
+    gone = ApiException(status=410, reason="Gone")
+    manager._api_client.call_api = AsyncMock(side_effect=gone)
+    with (
+        pytest.warns(DeprecationWarning, match="nomenclature") as emitted,
+        pytest.raises(ApiException) as raised,
+    ):
+        await manager.get_nomenclature(
+            NomenclatureRequest(organization_id=ORG_ID, start_revision=25)
+        )
+    assert len(emitted) == 1
+    assert raised.value is gone
+    manager._api_client.call_api.assert_awaited_once()

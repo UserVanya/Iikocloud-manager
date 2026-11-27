@@ -4,8 +4,7 @@ import asyncio
 import hashlib
 import logging
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass, fields
-from enum import Enum
+from dataclasses import dataclass, fields, replace
 from typing import TypeVar, cast
 from uuid import UUID
 
@@ -63,6 +62,8 @@ from iikocloud_client.exceptions import UnauthorizedException
 
 from iikocloud.config_reader import MethodRateLimitsSettings
 from iikocloud.menu_windows import MenuWindows
+from iikocloud.mixins._generated_limits import ApiMethod as ApiMethod
+from iikocloud.mixins._generated_limits import GeneratedRateLimits
 from iikocloud.rate_limiter import (
     GlobalRateLimiter,
     RateLimitConfig,
@@ -99,353 +100,6 @@ def _is_unauthorized(error: BaseException) -> bool:
     )
 
 
-class ApiMethod(Enum):
-    """Методы API для rate limiting (Locked Names)."""
-
-    AUTH = "auth"
-
-    # Organizations
-    GET_ORGANIZATIONS = "get_organizations"
-    GET_ORGANIZATION_SETTINGS = "get_organization_settings"
-
-    # Customers
-    CREATE_OR_UPDATE_CUSTOMER = "create_or_update_customer"
-    GET_CUSTOMER_INFO = "get_customer_info"
-    DELETE_CUSTOMERS = "delete_customers"
-    RESTORE_CUSTOMERS = "restore_customers"
-
-    # Customers — cards / programs / wallets
-    ADD_CUSTOMER_MAGNET_CARD = "add_customer_magnet_card"
-    REMOVE_CUSTOMER_MAGNET_CARD = "remove_customer_magnet_card"
-    ADD_CUSTOMER_TO_PROGRAM = "add_customer_to_program"
-    HOLD_CUSTOMER_BALANCE = "hold_customer_balance"
-    CANCEL_CUSTOMER_BALANCE_HOLD = "cancel_customer_balance_hold"
-    TOP_UP_CUSTOMER_BALANCE = "top_up_customer_balance"
-    WITHDRAW_CUSTOMER_BALANCE = "withdraw_customer_balance"
-    GET_LOYALTY_COUNTERS = "get_loyalty_counters"
-
-    # Customer Categories
-    GET_CUSTOMER_CATEGORIES = "get_customer_categories"
-    ADD_CUSTOMER_CATEGORY = "add_customer_category"
-    REMOVE_CUSTOMER_CATEGORY = "remove_customer_category"
-
-    # Terminal Groups
-    GET_TERMINAL_GROUPS = "get_terminal_groups"
-    CHECK_TERMINAL_GROUPS_AVAILABILITY = "check_terminal_groups_availability"
-
-    # Menu
-    GET_EXTERNAL_MENUS = "get_external_menus"
-    GET_EXTERNAL_MENU_BY_ID = "get_external_menu_by_id"
-    GET_EXTERNAL_MENU_V3_BY_ID = "get_external_menu_v3_by_id"
-    GET_STOP_LISTS = "get_stop_lists"
-
-    # Menu — stop lists / nomenclature / combos
-    ADD_PRODUCTS_TO_STOP_LIST = "add_products_to_stop_list"
-    REMOVE_PRODUCTS_FROM_STOP_LIST = "remove_products_from_stop_list"
-    CLEAR_STOP_LIST = "clear_stop_list"
-    CHECK_PRODUCTS_IN_STOP_LIST = "check_products_in_stop_list"
-    GET_NOMENCLATURE = "get_nomenclature"
-    GET_COMBOS_INFO = "get_combos_info"
-    CALCULATE_COMBO_PRICE = "calculate_combo_price"
-
-    # Dictionaries
-    GET_CANCEL_CAUSES = "get_cancel_causes"
-    GET_DELIVERY_ORDER_TYPES = "get_delivery_order_types"
-    GET_PAYMENT_TYPES = "get_payment_types"
-    GET_DISCOUNTS = "get_discounts"
-    GET_REMOVAL_TYPES = "get_removal_types"
-    GET_TIPS_TYPES = "get_tips_types"
-
-    # Deliveries (create & update)
-    CREATE_DELIVERY_ORDER = "create_delivery_order"
-    ADD_DELIVERY_ORDER_ITEMS = "add_delivery_order_items"
-    ADD_DELIVERY_ORDER_PAYMENTS = "add_delivery_order_payments"
-    CANCEL_DELIVERY_ORDER = "cancel_delivery_order"
-    CANCEL_DELIVERY_CONFIRMATION = "cancel_delivery_confirmation"
-    CONFIRM_DELIVERY = "confirm_delivery"
-    CHANGE_DELIVERY_COMMENT = "change_delivery_comment"
-    CHANGE_DELIVERY_COMPLETE_BEFORE = "change_delivery_complete_before"
-    CHANGE_DELIVERY_DRIVER_INFO = "change_delivery_driver_info"
-    CHANGE_DELIVERY_EXTERNAL_DATA = "change_delivery_external_data"
-    CHANGE_DELIVERY_OPERATOR = "change_delivery_operator"
-    CHANGE_DELIVERY_PAYMENTS = "change_delivery_payments"
-    CHANGE_DELIVERY_POINT = "change_delivery_point"
-    CHANGE_DELIVERY_SERVICE_TYPE = "change_delivery_service_type"
-    CLOSE_DELIVERY_ORDER = "close_delivery_order"
-    PRINT_DELIVERY_BILL = "print_delivery_bill"
-    PRINT_TABLE_ORDER_BILL = "print_table_order_bill"
-    UPDATE_DELIVERY_ORDER_PROBLEM = "update_delivery_order_problem"
-    UPDATE_DELIVERY_ORDER_STATUS = "update_delivery_order_status"
-    UPDATE_DELIVERY_TRACKING_LINK = "update_delivery_tracking_link"
-
-    # Deliveries (retrieve)
-    GET_DELIVERIES_BY_DELIVERY_DATE_AND_PHONE = (
-        "get_deliveries_by_delivery_date_and_phone"
-    )
-    GET_DELIVERIES_BY_DELIVERY_DATE_AND_STATUS = (
-        "get_deliveries_by_delivery_date_and_status"
-    )
-    GET_DELIVERIES_BY_ID = "get_deliveries_by_id"
-    GET_DELIVERIES_BY_REVISION = "get_deliveries_by_revision"
-    GET_DELIVERY_HISTORY_BY_DELIVERY_DATE_AND_PHONE = (
-        "get_delivery_history_by_delivery_date_and_phone"
-    )
-    SEARCH_DELIVERIES = "search_deliveries"
-
-    # Delivery Restrictions
-    GET_ALLOWED_DELIVERY_RESTRICTIONS = "get_allowed_delivery_restrictions"
-    GET_DELIVERY_RESTRICTIONS = "get_delivery_restrictions"
-
-    # Drafts
-    CREATE_DELIVERY_DRAFT = "create_delivery_draft"
-    SAVE_DELIVERY_DRAFT = "save_delivery_draft"
-    COMMIT_DELIVERY_DRAFT = "commit_delivery_draft"
-    DELETE_DELIVERY_DRAFT = "delete_delivery_draft"
-    LOCK_DELIVERY_DRAFT = "lock_delivery_draft"
-    UNLOCK_DELIVERY_DRAFT = "unlock_delivery_draft"
-    GET_DELIVERY_DRAFT_BY_ID = "get_delivery_draft_by_id"
-    GET_DELIVERY_DRAFTS_BY_FILTER = "get_delivery_drafts_by_filter"
-
-    # Addresses
-    GET_CITIES = "get_cities"
-    GET_REGIONS = "get_regions"
-    GET_STREETS_BY_CITY = "get_streets_by_city"
-    GET_STREETS_BY_ID = "get_streets_by_id"
-
-    # Discounts & Promotions
-    CALCULATE_LOYALTY_CHECKIN = "calculate_loyalty_checkin"
-    GET_COUPON_INFO = "get_coupon_info"
-    GET_COUPON_SERIES = "get_coupon_series"
-    GET_LOYALTY_MANUAL_CONDITIONS = "get_loyalty_manual_conditions"
-    GET_LOYALTY_PROGRAMS = "get_loyalty_programs"
-    GET_NON_ACTIVATED_COUPONS_BY_SERIES = "get_non_activated_coupons_by_series"
-
-    # Marketing Sources
-    GET_MARKETING_SOURCES = "get_marketing_sources"
-
-    # Employees
-    GET_COURIERS = "get_couriers"
-    GET_COURIERS_BY_ROLE = "get_couriers_by_role"
-    GET_EMPLOYEE_INFO = "get_employee_info"
-    GET_ACTIVE_COURIER_LOCATIONS = "get_active_courier_locations"
-    GET_ACTIVE_COURIER_LOCATIONS_BY_TERMINAL = (
-        "get_active_courier_locations_by_terminal"
-    )
-    GET_COURIER_LOCATION_HISTORY = "get_courier_location_history"
-    GET_PERSONAL_SESSION_INFO = "get_personal_session_info"
-    GET_TERMINAL_GROUPS_OF_EMPLOYEE = "get_terminal_groups_of_employee"
-    OPEN_PERSONAL_SESSION = "open_personal_session"
-    CLOSE_PERSONAL_SESSION = "close_personal_session"
-
-    # Employees — справочник сотрудников и должностей (/api/employees/v1)
-    GET_EMPLOYEE = "get_employee"
-    LIST_EMPLOYEES = "list_employees"
-    CREATE_EMPLOYEE = "create_employee"
-    UPDATE_EMPLOYEE = "update_employee"
-    FIRE_EMPLOYEES = "fire_employees"
-    RESTORE_EMPLOYEE = "restore_employee"
-    GET_EMPLOYEE_POSITION = "get_employee_position"
-    LIST_EMPLOYEE_POSITIONS = "list_employee_positions"
-
-    # Employees — явки (/api/employees/v1/attendance)
-    LIST_EMPLOYEE_ATTENDANCES = "list_employee_attendances"
-    CREATE_EMPLOYEE_ATTENDANCE = "create_employee_attendance"
-    UPDATE_EMPLOYEE_ATTENDANCE = "update_employee_attendance"
-    DELETE_EMPLOYEE_ATTENDANCE = "delete_employee_attendance"
-    LIST_EMPLOYEE_ATTENDANCE_TYPES = "list_employee_attendance_types"
-
-    # Messages
-    CHECK_SMS_SENDING_POSSIBILITY = "check_sms_sending_possibility"
-    CHECK_SMS_STATUS = "check_sms_status"
-    SEND_LOYALTY_SMS = "send_loyalty_sms"
-    SEND_LOYALTY_EMAIL = "send_loyalty_email"
-
-    # Notifications
-    SEND_NOTIFICATION = "send_notification"
-
-    # Operations
-    GET_COMMAND_STATUS = "get_command_status"
-
-    # Report
-    GET_CUSTOMER_TRANSACTIONS_BY_DATE = "get_customer_transactions_by_date"
-    GET_CUSTOMER_TRANSACTIONS_BY_REVISION = "get_customer_transactions_by_revision"
-
-    # Reporting (/api/reporting/v1)
-    GET_INCOME_PLAN = "get_income_plan"
-    LIST_OLAP_PRESETS = "list_olap_presets"
-    GET_OLAP_PRESET_REPORT = "get_olap_preset_report"
-
-    # Nomenclature — техкарты v3 и справочники (/api/nomenclature)
-    CREATE_NOMENCLATURE_ASSEMBLY_CHART_V3 = "create_nomenclature_assembly_chart_v3"
-    UPDATE_NOMENCLATURE_ASSEMBLY_CHART_V3 = "update_nomenclature_assembly_chart_v3"
-    DELETE_NOMENCLATURE_ASSEMBLY_CHART_V3 = "delete_nomenclature_assembly_chart_v3"
-    GET_NOMENCLATURE_ASSEMBLY_CHART_V3 = "get_nomenclature_assembly_chart_v3"
-    LIST_NOMENCLATURE_ASSEMBLY_CHARTS_V3 = "list_nomenclature_assembly_charts_v3"
-    RESOLVE_NOMENCLATURE_ASSEMBLY_CHART_V3 = "resolve_nomenclature_assembly_chart_v3"
-    LIST_NOMENCLATURE_DISCOUNT_TYPES = "list_nomenclature_discount_types"
-    GET_NOMENCLATURE_OUTER_ECONOMIC_ACTIVITY_CODE = (
-        "get_nomenclature_outer_economic_activity_code"
-    )
-    LIST_NOMENCLATURE_OUTER_ECONOMIC_ACTIVITY_CODES = (
-        "list_nomenclature_outer_economic_activity_codes"
-    )
-
-    # Webhooks
-    GET_WEBHOOK_SETTINGS = "get_webhook_settings"
-    UPDATE_WEBHOOK_SETTINGS = "update_webhook_settings"
-
-    # Banquets & Reserves
-    GET_RESERVE_AVAILABLE_ORGANIZATIONS = "get_reserve_available_organizations"
-    GET_RESERVE_TERMINAL_GROUPS = "get_reserve_terminal_groups"
-    GET_RESERVE_RESTAURANT_SECTIONS = "get_reserve_restaurant_sections"
-    GET_RESERVE_STATUSES_BY_ID = "get_reserve_statuses_by_id"
-    GET_RESTAURANT_SECTIONS_WORKLOAD = "get_restaurant_sections_workload"
-    CREATE_RESERVE = "create_reserve"
-    ADD_BANQUET_ORDER_ITEMS = "add_banquet_order_items"
-    ADD_BANQUET_ORDER_PAYMENTS = "add_banquet_order_payments"
-    CANCEL_RESERVE = "cancel_reserve"
-    CHANGE_BANQUET_ORDER_ITEMS = "change_banquet_order_items"
-    CHANGE_RESERVE_ESTIMATED_START_TIME = "change_reserve_estimated_start_time"
-    CHANGE_RESERVE_TABLES = "change_reserve_tables"
-
-    # Orders
-    CREATE_TABLE_ORDER = "create_table_order"
-    ADD_CUSTOMER_TO_TABLE_ORDER = "add_customer_to_table_order"
-    ADD_ITEMS_TO_TABLE_ORDER = "add_items_to_table_order"
-    ADD_TABLE_ORDER_PAYMENTS = "add_table_order_payments"
-    CANCEL_TABLE_ORDER = "cancel_table_order"
-    CHANGE_TABLE_ORDER_EXTERNAL_DATA = "change_table_order_external_data"
-    CHANGE_TABLE_ORDER_PAYMENTS = "change_table_order_payments"
-    CLOSE_TABLE_ORDER = "close_table_order"
-    GET_TABLE_ORDERS_BY_ID = "get_table_orders_by_id"
-    GET_TABLE_ORDERS_BY_TABLE = "get_table_orders_by_table"
-    INITIALIZE_TABLE_ORDERS_BY_POS_ORDERS = "initialize_table_orders_by_pos_orders"
-    INITIALIZE_TABLE_ORDERS_BY_TABLES = "initialize_table_orders_by_tables"
-
-    # Invoice Processing
-    # — disassemble_document
-    CANCEL_INVENTORY_DISASSEMBLE_DOCUMENT = "cancel_inventory_disassemble_document"
-    CREATE_INVENTORY_DISASSEMBLE_DOCUMENT = "create_inventory_disassemble_document"
-    GET_INVENTORY_DISASSEMBLE_DOCUMENT = "get_inventory_disassemble_document"
-    LIST_INVENTORY_DISASSEMBLE_DOCUMENTS = "list_inventory_disassemble_documents"
-    POST_INVENTORY_DISASSEMBLE_DOCUMENT = "post_inventory_disassemble_document"
-    UNPOST_INVENTORY_DISASSEMBLE_DOCUMENT = "unpost_inventory_disassemble_document"
-    UPDATE_INVENTORY_DISASSEMBLE_DOCUMENT = "update_inventory_disassemble_document"
-    # — incoming_invoices
-    ADD_INVENTORY_INCOMING_INVOICE_PAYMENT = "add_inventory_incoming_invoice_payment"
-    CANCEL_INVENTORY_INCOMING_INVOICE = "cancel_inventory_incoming_invoice"
-    CREATE_INVENTORY_INCOMING_INVOICE = "create_inventory_incoming_invoice"
-    GET_INVENTORY_INCOMING_INVOICE = "get_inventory_incoming_invoice"
-    LIST_INVENTORY_INCOMING_INVOICES = "list_inventory_incoming_invoices"
-    POST_INVENTORY_INCOMING_INVOICE = "post_inventory_incoming_invoice"
-    SET_INVENTORY_INCOMING_INVOICE_PAYMENT_DATE = (
-        "set_inventory_incoming_invoice_payment_date"
-    )
-    UNPOST_INVENTORY_INCOMING_INVOICE = "unpost_inventory_incoming_invoice"
-    UPDATE_INVENTORY_INCOMING_INVOICE = "update_inventory_incoming_invoice"
-    # — incoming_returned_invoice
-    CANCEL_INVENTORY_INCOMING_RETURNED_INVOICE = (
-        "cancel_inventory_incoming_returned_invoice"
-    )
-    CREATE_INVENTORY_INCOMING_RETURNED_INVOICE = (
-        "create_inventory_incoming_returned_invoice"
-    )
-    GET_INVENTORY_INCOMING_RETURNED_INVOICE = "get_inventory_incoming_returned_invoice"
-    LIST_INVENTORY_INCOMING_RETURNED_INVOICES = "list_inventory_incoming_returned_invoices"
-    POST_INVENTORY_INCOMING_RETURNED_INVOICE = "post_inventory_incoming_returned_invoice"
-    UNPOST_INVENTORY_INCOMING_RETURNED_INVOICE = (
-        "unpost_inventory_incoming_returned_invoice"
-    )
-    UPDATE_INVENTORY_INCOMING_RETURNED_INVOICE = (
-        "update_inventory_incoming_returned_invoice"
-    )
-    # — internal_transfer
-    CANCEL_INVENTORY_INTERNAL_TRANSFER = "cancel_inventory_internal_transfer"
-    CREATE_INVENTORY_INTERNAL_TRANSFER = "create_inventory_internal_transfer"
-    GET_INVENTORY_INTERNAL_TRANSFER = "get_inventory_internal_transfer"
-    LIST_INVENTORY_INTERNAL_TRANSFERS = "list_inventory_internal_transfers"
-    POST_INVENTORY_INTERNAL_TRANSFER = "post_inventory_internal_transfer"
-    UNPOST_INVENTORY_INTERNAL_TRANSFER = "unpost_inventory_internal_transfer"
-    UPDATE_INVENTORY_INTERNAL_TRANSFER = "update_inventory_internal_transfer"
-    # — outgoing_invoices
-    ADD_INVENTORY_OUTGOING_INVOICE_PAYMENT = "add_inventory_outgoing_invoice_payment"
-    CALCULATE_INVENTORY_COST_PRICES = "calculate_inventory_cost_prices"
-    CANCEL_INVENTORY_OUTGOING_INVOICE = "cancel_inventory_outgoing_invoice"
-    CREATE_INVENTORY_OUTGOING_INVOICE = "create_inventory_outgoing_invoice"
-    GET_INVENTORY_OUTGOING_INVOICE = "get_inventory_outgoing_invoice"
-    LIST_INVENTORY_OUTGOING_INVOICES = "list_inventory_outgoing_invoices"
-    POST_INVENTORY_OUTGOING_INVOICE = "post_inventory_outgoing_invoice"
-    SET_INVENTORY_OUTGOING_INVOICE_PAYMENT_DATE = (
-        "set_inventory_outgoing_invoice_payment_date"
-    )
-    UNPOST_INVENTORY_OUTGOING_INVOICE = "unpost_inventory_outgoing_invoice"
-    UPDATE_INVENTORY_OUTGOING_INVOICE = "update_inventory_outgoing_invoice"
-    # — production_document
-    CANCEL_INVENTORY_PRODUCTION_DOCUMENT = "cancel_inventory_production_document"
-    CREATE_INVENTORY_PRODUCTION_DOCUMENT = "create_inventory_production_document"
-    GET_INVENTORY_PRODUCTION_DOCUMENT = "get_inventory_production_document"
-    LIST_INVENTORY_PRODUCTION_DOCUMENTS = "list_inventory_production_documents"
-    POST_INVENTORY_PRODUCTION_DOCUMENT = "post_inventory_production_document"
-    UNPOST_INVENTORY_PRODUCTION_DOCUMENT = "unpost_inventory_production_document"
-    UPDATE_INVENTORY_PRODUCTION_DOCUMENT = "update_inventory_production_document"
-    # — returned_invoice
-    CANCEL_INVENTORY_RETURNED_INVOICE = "cancel_inventory_returned_invoice"
-    CREATE_INVENTORY_RETURNED_INVOICE = "create_inventory_returned_invoice"
-    GET_INVENTORY_RETURNED_INVOICE = "get_inventory_returned_invoice"
-    LIST_INVENTORY_RETURNED_INVOICES = "list_inventory_returned_invoices"
-    POST_INVENTORY_RETURNED_INVOICE = "post_inventory_returned_invoice"
-    UNPOST_INVENTORY_RETURNED_INVOICE = "unpost_inventory_returned_invoice"
-    UPDATE_INVENTORY_RETURNED_INVOICE = "update_inventory_returned_invoice"
-    # — sales_document
-    CANCEL_INVENTORY_SALES_DOCUMENT = "cancel_inventory_sales_document"
-    CREATE_INVENTORY_SALES_DOCUMENT = "create_inventory_sales_document"
-    GET_INVENTORY_SALES_DOCUMENT = "get_inventory_sales_document"
-    LIST_INVENTORY_SALES_DOCUMENTS = "list_inventory_sales_documents"
-    POST_INVENTORY_SALES_DOCUMENT = "post_inventory_sales_document"
-    UNPOST_INVENTORY_SALES_DOCUMENT = "unpost_inventory_sales_document"
-    UPDATE_INVENTORY_SALES_DOCUMENT = "update_inventory_sales_document"
-    # — transformation_document
-    CANCEL_INVENTORY_TRANSFORMATION_DOCUMENT = "cancel_inventory_transformation_document"
-    CREATE_INVENTORY_TRANSFORMATION_DOCUMENT = "create_inventory_transformation_document"
-    GET_INVENTORY_TRANSFORMATION_DOCUMENT = "get_inventory_transformation_document"
-    LIST_INVENTORY_TRANSFORMATION_DOCUMENTS = "list_inventory_transformation_documents"
-    POST_INVENTORY_TRANSFORMATION_DOCUMENT = "post_inventory_transformation_document"
-    UNPOST_INVENTORY_TRANSFORMATION_DOCUMENT = "unpost_inventory_transformation_document"
-    UPDATE_INVENTORY_TRANSFORMATION_DOCUMENT = "update_inventory_transformation_document"
-    # — writeoff_document
-    CANCEL_INVENTORY_WRITEOFF_DOCUMENT = "cancel_inventory_writeoff_document"
-    CREATE_INVENTORY_WRITEOFF_DOCUMENT = "create_inventory_writeoff_document"
-    GET_INVENTORY_WRITEOFF_DOCUMENT = "get_inventory_writeoff_document"
-    LIST_INVENTORY_WRITEOFF_DOCUMENTS = "list_inventory_writeoff_documents"
-    POST_INVENTORY_WRITEOFF_DOCUMENT = "post_inventory_writeoff_document"
-    UNPOST_INVENTORY_WRITEOFF_DOCUMENT = "unpost_inventory_writeoff_document"
-    UPDATE_INVENTORY_WRITEOFF_DOCUMENT = "update_inventory_writeoff_document"
-    # — incoming_service
-    CANCEL_FINANCE_INCOMING_SERVICE = "cancel_finance_incoming_service"
-    CREATE_FINANCE_INCOMING_SERVICE = "create_finance_incoming_service"
-    GET_FINANCE_INCOMING_SERVICE = "get_finance_incoming_service"
-    LIST_FINANCE_INCOMING_SERVICES = "list_finance_incoming_services"
-    POST_FINANCE_INCOMING_SERVICE = "post_finance_incoming_service"
-    UNPOST_FINANCE_INCOMING_SERVICE = "unpost_finance_incoming_service"
-    UPDATE_FINANCE_INCOMING_SERVICE = "update_finance_incoming_service"
-    # — outgoing_service
-    CANCEL_FINANCE_OUTGOING_SERVICE = "cancel_finance_outgoing_service"
-    CREATE_FINANCE_OUTGOING_SERVICE = "create_finance_outgoing_service"
-    GET_FINANCE_OUTGOING_SERVICE = "get_finance_outgoing_service"
-    LIST_FINANCE_OUTGOING_SERVICES = "list_finance_outgoing_services"
-    POST_FINANCE_OUTGOING_SERVICE = "post_finance_outgoing_service"
-    UNPOST_FINANCE_OUTGOING_SERVICE = "unpost_finance_outgoing_service"
-    UPDATE_FINANCE_OUTGOING_SERVICE = "update_finance_outgoing_service"
-    # — account_transactions
-    LIST_FINANCE_ACCOUNT_TRANSACTIONS = "list_finance_account_transactions"
-    # — document_transactions
-    LIST_FINANCE_DOCUMENT_TRANSACTIONS = "list_finance_document_transactions"
-    # — counteragents
-    LIST_INVENTORY_COUNTERAGENTS = "list_inventory_counteragents"
-    # — invoice_nomenclature
-    UPDATE_NOMENCLATURE_PRODUCT_BARCODES = "update_nomenclature_product_barcodes"
-
-
 @dataclass
 class ApiCredentials:
     """Учётные данные для iikocloud (auth v2).
@@ -478,7 +132,7 @@ class ApiCredentials:
 
 
 @dataclass
-class MethodRateLimits:
+class MethodRateLimits(GeneratedRateLimits):
     """Конфигурация rate limits для каждого метода API."""
 
     auth: RateLimitConfig
@@ -746,6 +400,14 @@ class MethodRateLimits:
     # — invoice_nomenclature
     update_nomenclature_product_barcodes: RateLimitConfig
 
+    def __post_init__(self) -> None:
+        # Неизменяемые значения по умолчанию доступны у класса. В самом экземпляре
+        # остаются заданные лимиты, которые переносятся при копировании и записи pickle.
+        configured = vars(self)
+        for field in fields(GeneratedRateLimits):
+            if configured[field.name] is field.default:
+                del configured[field.name]
+
     @classmethod
     def from_settings(cls, settings: MethodRateLimitsSettings) -> "MethodRateLimits":
         """Создать из Pydantic settings (имена полей совпадают 1:1)."""
@@ -758,6 +420,7 @@ class MethodRateLimits:
                     ).time_window_seconds,
                 )
                 for field in fields(cls)
+                if settings._contributes_to_global_limit(field.name)
             }
         )
 
@@ -771,10 +434,49 @@ class MethodRateLimits:
 
     def compute_global_limit(self) -> RateLimitConfig:
         """Вычислить глобальный лимит как самый свободный (max RPS)."""
+        configured = vars(self)
         limits = (
-            cast(RateLimitConfig, getattr(self, field.name)) for field in fields(self)
+            cast(RateLimitConfig, configured[field.name])
+            for field in fields(self)
+            if field.name in configured
         )
         return max(limits, key=_requests_per_second)
+
+
+class _GeneratedLimitDefault:
+    """Различает унаследованный лимит и явно выбранное такое же значение."""
+
+    def __init__(self, name: str, default: RateLimitConfig) -> None:
+        self.name = name
+        self.default = default
+        self.explicit_default = replace(default)
+
+    def __get__(
+        self, instance: MethodRateLimits | None, owner: type[MethodRateLimits]
+    ) -> RateLimitConfig:
+        if instance is None:
+            return self.explicit_default
+        configured = vars(instance)
+        if self.name not in configured:
+            return self.default
+        value = cast(RateLimitConfig, configured[self.name])
+        # replace(instance) передаёт в конструктор результат чтения каждого поля.
+        return self.explicit_default if value is self.default else value
+
+    def __set__(self, instance: MethodRateLimits, value: RateLimitConfig) -> None:
+        vars(instance)[self.name] = value
+
+    def __delete__(self, instance: MethodRateLimits) -> None:
+        if vars(instance).pop(self.name, None) is None:
+            raise AttributeError(self.name)
+
+
+for _field in fields(GeneratedRateLimits):
+    setattr(
+        MethodRateLimits,
+        _field.name,
+        _GeneratedLimitDefault(_field.name, cast(RateLimitConfig, _field.default)),
+    )
 
 
 def default_method_limits() -> MethodRateLimits:

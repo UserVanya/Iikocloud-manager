@@ -76,7 +76,9 @@ async def test_401_then_refresh_retries_once_and_returns() -> None:
     assert call_count == 2
     mock_tm.refresh_token_if_401.assert_awaited_once()
     assert manager._global_limiter.acquire.await_count == 2
-    assert method_limiter.acquire.await_count == 1, "the retry must not queue for the method again"
+    assert method_limiter.acquire.await_count == 1, (
+        "the retry must not queue for the method again"
+    )
 
 
 async def test_token_version_captured_after_rate_limit_wait() -> None:

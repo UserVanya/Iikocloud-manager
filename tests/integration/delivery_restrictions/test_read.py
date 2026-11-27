@@ -1,4 +1,4 @@
-"""Structure-only read-тесты DeliveryRestrictions (write-секция через test_server).
+"""Structure-only read-тесты DeliveryRestrictions (боевой профиль чтения).
 
 Запуск:
     uv run pytest tests/integration/delivery_restrictions -v
@@ -21,7 +21,7 @@ from iikocloud import IikoCloudApiClientManager
 pytestmark = [
     pytest.mark.integration,
     pytest.mark.slow,
-    pytest.mark.test_server,
+
     pytest.mark.asyncio(loop_scope="session"),
 ]
 

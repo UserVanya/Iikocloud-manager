@@ -8,6 +8,22 @@ from __future__ import annotations
 
 import random
 
+import pytest
+
+
+def pytest_addoption(parser: pytest.Parser) -> None:
+    group = parser.getgroup("iiko demo")
+    group.addoption(
+        "--allow-live-write",
+        action="store_true",
+        help="Разрешить запись в демо-сценарии SDK",
+    )
+    group.addoption(
+        "--allow-audit-residue",
+        action="store_true",
+        help="Разрешить журналирование команды кассой",
+    )
+
 
 def generate_random_phone() -> str:
     """Генерирует случайный номер телефона для тестов."""

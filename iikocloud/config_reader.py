@@ -11,9 +11,18 @@ from os import getenv
 from typing import Any, TypeVar, cast
 
 from dotenv import load_dotenv
-from pydantic import BaseModel, Field, SecretStr, field_validator
+from pydantic import (
+    BaseModel,
+    Field,
+    SecretStr,
+    SerializerFunctionWrapHandler,
+    model_serializer,
+)
 from yaml import CSafeLoader as SafeLoader
 from yaml import load
+
+from iikocloud._rate_settings import RateLimitSettings as RateLimitSettings
+from iikocloud.mixins._generated_limits import GeneratedRateSettings
 
 # Автоматически загружаем переменные из .env файла
 load_dotenv()
@@ -21,28 +30,7 @@ load_dotenv()
 ConfigType = TypeVar("ConfigType", bound=BaseModel)
 
 
-class RateLimitSettings(BaseModel):
-    """Настройки rate limiting для одного метода API."""
-
-    max_requests: int
-    time_window_seconds: float
-
-    @field_validator("max_requests")
-    @classmethod
-    def validate_max_requests(cls, v: int) -> int:
-        if v < 1:
-            raise ValueError("max_requests должен быть >= 1")
-        return v
-
-    @field_validator("time_window_seconds")
-    @classmethod
-    def validate_time_window(cls, v: float) -> float:
-        if v <= 0:
-            raise ValueError("time_window_seconds должен быть > 0")
-        return v
-
-
-class MethodRateLimitsSettings(BaseModel):
+class MethodRateLimitsSettings(GeneratedRateSettings):
     """Настройки rate limiting для каждого метода API.
 
     Глобальный лимит автоматически вычисляется как самый свободный
@@ -864,19 +852,41 @@ class MethodRateLimitsSettings(BaseModel):
         max_requests=100, time_window_seconds=60.0
     )
 
+    def _contributes_to_global_limit(self, name: str) -> bool:
+        generated = GeneratedRateSettings.model_fields.get(name)
+        return (
+            generated is None
+            or name in self.model_fields_set
+            or getattr(self, name) != generated.default
+        )
+
+    # Без аннотации результата Pydantic сохраняет схему полей при сериализации.
+    @model_serializer(mode="wrap")
+    def _serialize_limits(  # type: ignore[no-untyped-def]
+        self, handler: SerializerFunctionWrapHandler
+    ):
+        persisted = self.model_copy()
+        for name in GeneratedRateSettings.model_fields:
+            if self._contributes_to_global_limit(name):
+                # Вложенный лимит мог измениться без присваивания родительскому полю.
+                persisted.model_fields_set.add(name)
+            else:
+                vars(persisted).pop(name, None)
+        return handler(persisted)
+
+    def __setstate__(self, state: dict[Any, Any]) -> None:
+        super().__setstate__(state)
+        # В старом pickle нет новых полей. Каждой модели нужны свои изменяемые лимиты.
+        for name, field in GeneratedRateSettings.model_fields.items():
+            if name not in self.__dict__:
+                self.__dict__[name] = field.get_default()
+
     def compute_global_limit(self) -> RateLimitSettings:
-        """Вычислить глобальный лимит как самый свободный из всех методов.
-
-        Самый свободный = максимальный rate (requests per second).
-        Перебираются все поля модели, поэтому новый метод не нужно
-        добавлять в отдельный список вручную.
-
-        Returns:
-            RateLimitSettings с самым свободным лимитом
-        """
+        """Учитывать прежние методы и заданные пользователем лимиты новых методов."""
         limits = (
             cast(RateLimitSettings, getattr(self, name))
             for name in type(self).model_fields
+            if self._contributes_to_global_limit(name)
         )
         return max(limits, key=lambda s: s.max_requests / s.time_window_seconds)
 

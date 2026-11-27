@@ -1,4 +1,4 @@
-"""Structure-only read-тесты Messages (write-секция через test_server)."""
+"""Structure-only read-тесты Messages (боевой профиль чтения)."""
 
 # mypy: disable-error-code="no-untyped-def"
 
@@ -17,7 +17,7 @@ from iikocloud import IikoCloudApiClientManager
 pytestmark = [
     pytest.mark.integration,
     pytest.mark.slow,
-    pytest.mark.test_server,
+
     pytest.mark.asyncio(loop_scope="session"),
 ]
 

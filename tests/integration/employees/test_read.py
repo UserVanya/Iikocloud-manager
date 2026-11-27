@@ -1,4 +1,4 @@
-"""Structure-only read-тесты Employees (write-секция через test_server)."""
+"""Structure-only read-тесты Employees (боевой профиль чтения)."""
 
 # mypy: disable-error-code="no-untyped-def"
 
@@ -18,7 +18,7 @@ from iikocloud import IikoCloudApiClientManager
 pytestmark = [
     pytest.mark.integration,
     pytest.mark.slow,
-    pytest.mark.test_server,
+
     pytest.mark.asyncio(loop_scope="session"),
 ]
 
@@ -44,7 +44,7 @@ class TestEmployeesRead:
             e for org in couriers.employees or [] for e in org.items or []
         ]
         if not employees:
-            pytest.skip("Нет сотрудников на write-стенде")
+            pytest.skip("В выбранной организации нет сотрудников")
         info = await manager.get_employee_info(
             EmployeeInfoRequest(
                 id=employees[0].id, organization_id=organization_id

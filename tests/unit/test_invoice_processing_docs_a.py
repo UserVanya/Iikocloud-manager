@@ -420,3 +420,20 @@ async def test_writeoff_document_methods_delegate(
 
     assert result is mock_response
     sdk_method.assert_awaited_once_with(**{sdk_kwarg: sdk_request})
+
+
+@pytest.mark.parametrize("filtered", [False, True])
+async def test_list_request_forwards_optional_store_filter(filtered: bool) -> None:
+    from uuid import UUID
+
+    from tests.unit.conftest import manager_with_stub_api
+
+    manager, api = await manager_with_stub_api("_internal_transfer_api")
+    api.list_inventory_internal_transfers = AsyncMock(return_value=[])
+    request = ListRequest(organization_id=ORG_ID, var_from=DATE, to=DATE)
+    if filtered:
+        request.store_ids = [UUID(int=1)]
+        request.revision = 3
+    await manager.list_inventory_internal_transfers(request)
+    api.list_inventory_internal_transfers.assert_awaited_once_with(list_request=request)
+    assert ("storeIds" in request.to_dict()) is filtered

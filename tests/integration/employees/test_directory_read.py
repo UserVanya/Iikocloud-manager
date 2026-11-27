@@ -1,4 +1,4 @@
-"""Read-only тесты раздела сотрудников 0.5.0 (write-секция — тестовый стенд, test_server).
+"""Read-only тесты раздела сотрудников 0.5.0 (боевой профиль чтения).
 
 Только чтение: справочник сотрудников и должностей, явки и типы явок, курьеры с проверкой
 роли, где открыта смена курьера, открыта ли она, места активных курьеров. Ни смен, ни явок,
@@ -36,7 +36,7 @@ from iikocloud import EMPLOYEE_CONTACT_FIELDS, IikoCloudApiClientManager
 pytestmark = [
     pytest.mark.integration,
     pytest.mark.slow,
-    pytest.mark.test_server,
+
     pytest.mark.asyncio(loop_scope="session"),
 ]
 

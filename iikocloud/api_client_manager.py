@@ -64,6 +64,7 @@ from iikocloud.mixins._base import (
     _ManagerBase,
     default_method_limits,
 )
+from iikocloud.mixins._generated import GeneratedMethodsMixin
 from iikocloud.mixins.addresses.helpers import AddressesHelpersMixin
 from iikocloud.mixins.banquets.helpers import BanquetsHelpersMixin
 from iikocloud.mixins.customer_categories.helpers import CustomerCategoriesHelpersMixin
@@ -112,7 +113,10 @@ __all__ = [
 ]
 
 
+
+
 class IikoCloudApiClientManager(
+    GeneratedMethodsMixin,
     DeliveriesHelpersMixin,
     DeliveriesRetrieveHelpersMixin,
     DeliveryRestrictionsHelpersMixin,

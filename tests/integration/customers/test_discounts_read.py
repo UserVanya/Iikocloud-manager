@@ -1,4 +1,4 @@
-"""Structure-only read-тесты DiscountsAndPromotions (write-секция через test_server).
+"""Structure-only read-тесты DiscountsAndPromotions (боевой профиль чтения).
 
 Запуск:
     uv run pytest tests/integration/customers/test_discounts_read.py -v
@@ -23,7 +23,7 @@ from iikocloud import IikoCloudApiClientManager
 pytestmark = [
     pytest.mark.integration,
     pytest.mark.slow,
-    pytest.mark.test_server,
+
     pytest.mark.asyncio(loop_scope="session"),
 ]
 
@@ -34,14 +34,15 @@ class TestDiscountsRead:
         manager: IikoCloudApiClientManager,
         organization_id: UUID,
     ) -> None:
-        """На write-стенде есть программа лояльности («Бонусы»)."""
+        """Проверить программу, доступную выбранной организации."""
         response = await manager.get_loyalty_programs(
             GetProgramsRequest(organization_id=organization_id)
         )
 
         assert response is not None
         assert response.programs is not None
-        assert len(response.programs) > 0
+        if not response.programs:
+            pytest.skip("У выбранной организации нет программ лояльности")
         program = response.programs[0]
         assert program.id is not None
         assert isinstance(program.name, str)
@@ -85,7 +86,7 @@ class TestDiscountsRead:
         )
         series = series_response.series_with_not_activated_coupons or []
         if not series:
-            pytest.skip("Нет серий купонов на write-стенде")
+            pytest.skip("У выбранной организации нет серий купонов")
 
         coupons = await manager.get_non_activated_coupons_by_series(
             NotActivatedCouponRequest(
@@ -108,6 +109,7 @@ class TestDiscountsRead:
         assert info is not None
         assert info.coupon_info is not None
 
+    @pytest.mark.test_server
     async def test_calculate_order_loyalty_structure(
         self,
         manager: IikoCloudApiClientManager,

@@ -1,6 +1,6 @@
-"""Интеграционные тесты CustomerCategories (write-секция).
+"""Интеграционные тесты категорий гостей.
 
-structure-only: get_customer_categories (test_server).
+Список читается на рабочем профиле.
 danger_write: add -> remove на свежем тестовом клиенте (cleanup в finally).
 
 Запуск:
@@ -45,7 +45,7 @@ class TestGetCustomerCategories:
     pytestmark = [
         pytest.mark.integration,
         pytest.mark.slow,
-        pytest.mark.test_server,
+
         pytest.mark.asyncio(loop_scope="session"),
     ]
 
